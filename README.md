@@ -1,14 +1,14 @@
-# NES en Tang Nano 9K
+# NES en Tang Nano 9K con cartucho SD
 
-Fase 1: nucleo NES (fpganes, GPL) + HDMI 480p + audio PWM + joystick, con un
-juego NROM de 16 KB PRG + 8 KB CHR en BSRAM.
+Nucleo NES (fpganes, GPL), HDMI 480p, audio PWM, juegos .nes desde la SD.
 
-- `python tools/ines2hex.py juego.nes`  mete una ROM (mapper 0, 16K+8K)
-- `bash tools/build.sh pnr`             bitstream: build/pnr/impl/pnr/nes_top.fs
-- `bash sim/run_sys.sh 12 81@6-11`      simula el netlist, imagenes en build/sim
-- `python tools/make_sdc.py`            regenera el .sdc (tras build.sh syn)
-- `rom/test.s`                          ROM de prueba (ca65/ld65 con rom/test.cfg)
+- SD: FAT32 (SDHC), los .nes en cualquier carpeta.
+- Menu: arriba/abajo elige, A o Start abre, B vuelve, izq/der cambia de pagina.
+- S2: volver al menu. S1: reset.
+- `bash menu/build.sh`      recompila el menu (cc65)
+- `python menu/test_fat.py` prueba el FAT32 y el cargador en el PC (gcc)
 
-Mando: up 30, down 33, left 34, right 40, A 29, B 35, Start 85, Select 86 (activos en bajo).
-Reset = S1. Audio: pines 77/76 con filtro RC.
-LEDs: 0 HDMI sincronizado, 1 latido, 2 boton pulsado.
+Mando: up 30, down 33, left 34, right 40, A 29, B 35, Start 85, Select 86.
+Audio: pines 77/76 con filtro RC. SD: pines 36-39.
+LEDs: 0 HDMI sincronizado, 1 latido, 2 boton, 3 menu, 4 cargando.
+sim/run_sys.sh era para la fase 1 (sin PSRAM); ya no aplica.

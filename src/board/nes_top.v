@@ -1,22 +1,33 @@
-// nes_top.v : NES on the Sipeed Tang Nano 9K (GW1NR-LV9QN88PC6/I5), phase 1.
-//   PLL sys : 27 / 5 x 16 = 86.4 MHz, CLKOUTD /4 = 21.6 MHz (NES)
+// nes_top.v : NES on the Sipeed Tang Nano 9K (GW1NR-LV9QN88PC6/I5), flash cart.
+//   PLL sys : 27 / 5 x 16 = 86.4 MHz, + 90 degrees (PSRAM),
+//             CLKOUTD /4 = 21.6 MHz (NES)
 //   PLL hdmi: 27 x 5 = 135 MHz, CLKDIV /5 = 27 MHz pixel clock
 // Pad 1: joy_* pins, fire = A, btn2 = B; Start = pin 85, Select = pin 86
-// (btn_start1 / btn_credit, active low). S1 = reset.
-// LEDs: 0 HDMI raster locked, 1 heartbeat, 2 any pad button.
+// (btn_start1 / btn_credit, active low). S1 = reset,
+// S2 = back to the menu.
+// LEDs: 0 HDMI raster locked, 1 heartbeat, 2 any pad button,
+// 3 menu, 4 loading.
 module nes_top(
   input        clk27,
-  input        btn_s1_n, btn_start1, btn_credit,
+  input        btn_s1_n, btn_s2_n, btn_start1, btn_credit,
   output [5:0] led_n,
   output       tmds_ck_p, tmds_ck_n,
   output [2:0] tmds_d_p, tmds_d_n,
   input        joy_up, joy_down, joy_left, joy_right, joy_fire, joy_btn2,
-  output       audio_l, audio_r
+  output       audio_l, audio_r,
+  output       sd_sck, sd_cmd, sd_cs,
+  input        sd_dat0,
+  output [1:0]  O_psram_ck,
+  output [1:0]  O_psram_ck_n,
+  inout  [1:0]  IO_psram_rwds,
+  inout  [15:0] IO_psram_dq,
+  output [1:0]  O_psram_reset_n,
+  output [1:0]  O_psram_cs_n
 );
-  wire clk, clk135, clk_pix, lock_s, lock_h;
+  wire clk, memclk, memclk_p, clk135, clk_pix, lock_s, lock_h;
 
-  rPLL u_pll_sys(.CLKIN(clk27), .CLKOUT(), .CLKOUTD(clk), .LOCK(lock_s),
-    .CLKOUTP(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0),
+  rPLL u_pll_sys(.CLKIN(clk27), .CLKOUT(memclk), .CLKOUTD(clk), .LOCK(lock_s),
+    .CLKOUTP(memclk_p), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0),
     .FBDSEL(6'b0), .IDSEL(6'b0), .ODSEL(6'b0), .PSDA(4'b0), .DUTYDA(4'b0), .FDLY(4'b1111));
   defparam u_pll_sys.FCLKIN = "27";
   defparam u_pll_sys.DEVICE = "GW1NR-9C";
@@ -24,6 +35,7 @@ module nes_top(
   defparam u_pll_sys.FBDIV_SEL = 15;
   defparam u_pll_sys.ODIV_SEL = 8;
   defparam u_pll_sys.DYN_SDIV_SEL = 4;
+  defparam u_pll_sys.PSDA_SEL = "0100";
 
   rPLL u_pll_hdmi(.CLKIN(clk27), .CLKOUT(clk135), .CLKOUTD(), .LOCK(lock_h),
     .CLKOUTP(), .CLKOUTD3(), .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0),
@@ -63,7 +75,22 @@ module nes_top(
   wire        pix_we, frame_t, locked;
   wire [8:0]  pix_addr;
   wire [5:0]  pix_color;
-  nes_sys u_sys(.clk(clk), .reset(reset), .pad1(pad), .pad2(8'h00), .sample(sample),
+  // S2, debounced (~3 ms)
+  reg [1:0]  m2 = 2'b11;
+  reg [15:0] md = 0;
+  reg        to_menu = 0;
+  always @(posedge clk) begin
+    m2 <= {m2[0], btn_s2_n};
+    if (m2[1]) md <= 0; else if (!(&md)) md <= md + 1'b1;
+    to_menu <= &md;
+  end
+  wire menu, sd_active;
+  nes_sys u_sys(.clk(clk), .memclk(memclk), .memclk_p(memclk_p), .pll_lock(lock_s),
+    .reset_in(reset), .to_menu(to_menu), .menu(menu), .sd_active(sd_active),
+    .sd_sck(sd_sck), .sd_cmd(sd_cmd), .sd_cs(sd_cs), .sd_dat0(sd_dat0),
+    .O_psram_ck(O_psram_ck), .O_psram_ck_n(O_psram_ck_n), .IO_psram_rwds(IO_psram_rwds),
+    .IO_psram_dq(IO_psram_dq), .O_psram_reset_n(O_psram_reset_n), .O_psram_cs_n(O_psram_cs_n),
+    .pad1(pad), .pad2(8'h00), .sample(sample),
     .pix_we(pix_we), .pix_addr(pix_addr), .pix_color(pix_color), .frame_t(frame_t));
 
   wire [7:0] r, g, b;
@@ -93,5 +120,5 @@ module nes_top(
   always @(posedge clk) beat <= beat + 1'b1;
   reg [1:0] lk = 0;
   always @(posedge clk) lk <= {lk[0], locked};
-  assign led_n = ~{3'b000, |pad, beat[23], lk[1]};
+  assign led_n = ~{1'b0, sd_active, menu, |pad, beat[23], lk[1]};
 endmodule

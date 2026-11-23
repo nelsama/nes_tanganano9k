@@ -19,6 +19,7 @@
         <File path="src/board/hdmi/hdmi_impl.vhd" type="file.vhdl" enable="1"/>
         <File path="src/board/hdmi/hdmi_module.vhd" type="file.vhdl" enable="1"/>
         <File path="src/board/hdmi/tmds_encoder_2.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/memory/psram_chan.vhd" type="file.vhdl" enable="1"/>
         <File path="src/board/nes_tn9k.cst" type="file.cst" enable="1"/>
         <File path="src/board/nes_tn9k.sdc" type="file.sdc" enable="1"/>
     </FileList>

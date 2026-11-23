@@ -131,14 +131,21 @@ module NES(input clk, input reset, input ce,
 
            
            // Access signals for the SRAM.
-           output [21:0] memory_addr,   // address to access
-           output memory_read_cpu,      // read into CPU latch
+           // TN9K: separate CPU (prg) and PPU (chr) buses, one PSRAM die each
+           output [21:0] prg_linaddr,
+           output prg_rd, prg_wr,
+           output [7:0] prg_do,
            input [7:0] memory_din_cpu,  // next cycle, contents of latch A (CPU's data)
-           output memory_read_ppu,      // read into CPU latch
+           output [21:0] chr_linaddr,
+           output chr_rd, chr_wr,
+           output [7:0] chr_do,
            input [7:0] memory_din_ppu,  // next cycle, contents of latch B (PPU's data)
-           output memory_write,         // is a write operation
-           output [7:0] memory_dout,
-           
+           // TN9K: menu registers / menu ROM override the CPU data bus
+           output [15:0] cpu_a,
+           output cpu_w,
+           input ext_cs,
+           input [7:0] ext_dout,
+
            output [8:0] cycle,
            output [8:0] scanline,
            
@@ -257,7 +264,6 @@ module NES(input clk, input reset, input ce,
   wire prg_read = mr_int && (cpu_cycle_counter == 0) && !apu_cs && !ppu_cs;
   wire prg_write = mw_int && (cpu_cycle_counter == 0) && !apu_cs && !ppu_cs;
   wire prg_allow, vram_a10, vram_ce, chr_allow;
-  wire [21:0] prg_linaddr, chr_linaddr;
   wire [7:0] prg_dout_mapper, chr_from_ppu_mapper;
   wire cart_ce = (cpu_cycle_counter == 0) && ce;
   wire mapper_irq;
@@ -280,9 +286,14 @@ module NES(input clk, input reset, input ce,
   end
    
   // -- Multiplexes CPU and PPU accesses into one single RAM
-  MemoryMultiplex mem(clk, ce, prg_linaddr, prg_read && prg_allow, prg_write && prg_allow, prg_din, 
-                               chr_linaddr, chr_read,              chr_write && (chr_allow || vram_ce), chr_from_ppu,
-                               memory_addr, memory_read_cpu, memory_read_ppu, memory_write, memory_dout);
+  assign prg_rd = prg_read && prg_allow;
+  assign prg_wr = prg_write && prg_allow;
+  assign prg_do = prg_din;
+  assign chr_rd = chr_read;
+  assign chr_wr = chr_write && (chr_allow || vram_ce);
+  assign chr_do = chr_from_ppu;
+  assign cpu_a  = addr;
+  assign cpu_w  = prg_write;
 
   always @* begin
     if (apu_cs) begin
@@ -294,6 +305,8 @@ module NES(input clk, input reset, input ce,
         from_data_bus = apu_dout;
     end else if (ppu_cs) begin
       from_data_bus = ppu_dout;
+    end else if (ext_cs) begin
+      from_data_bus = ext_dout;
     end else if (prg_allow) begin
       from_data_bus = memory_din_cpu;
     end else begin
