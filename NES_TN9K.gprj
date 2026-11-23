@@ -1,0 +1,25 @@
+<?xml version="1" encoding="UTF-8"?>
+<!DOCTYPE gowin-fpga-project>
+<Project>
+    <Template>FPGA</Template>
+    <Version>5</Version>
+    <Device name="GW1NR-9C" pn="GW1NR-LV9QN88PC6/I5">gw1nr9c-004</Device>
+    <FileList>
+        <File path="src/nes/MicroCode.v" type="file.verilog" enable="1"/>
+        <File path="src/nes/apu.v" type="file.verilog" enable="1"/>
+        <File path="src/nes/compat.v" type="file.verilog" enable="1"/>
+        <File path="src/nes/cpu.v" type="file.verilog" enable="1"/>
+        <File path="src/nes/mmu.v" type="file.verilog" enable="1"/>
+        <File path="src/nes/nes.v" type="file.verilog" enable="1"/>
+        <File path="src/nes/ppu.v" type="file.verilog" enable="1"/>
+        <File path="src/board/nes2hdmi.v" type="file.verilog" enable="1"/>
+        <File path="src/board/nes_palette.v" type="file.verilog" enable="1"/>
+        <File path="src/board/nes_sys.v" type="file.verilog" enable="1"/>
+        <File path="src/board/nes_top.v" type="file.verilog" enable="1"/>
+        <File path="src/board/hdmi/hdmi_impl.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/board/hdmi/hdmi_module.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/board/hdmi/tmds_encoder_2.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/board/nes_tn9k.cst" type="file.cst" enable="1"/>
+        <File path="src/board/nes_tn9k.sdc" type="file.sdc" enable="1"/>
+    </FileList>
+</Project>
