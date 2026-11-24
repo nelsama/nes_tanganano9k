@@ -9,7 +9,7 @@ OUT=$ROOT/build/$MODE; mkdir -p "$OUT"; cd "$OUT"
 {
   echo "set_device GW1NR-LV9QN88PC6/I5 -device_version C"
   for f in "$W"/src/nes/*.v; do echo "add_file -type verilog {$f}"; done
-  for f in nes_sys nes2hdmi nes_palette; do echo "add_file -type verilog {$W/src/board/$f.v}"; done
+  for f in nes_sys nes2hdmi hdmi_audio nes_palette; do echo "add_file -type verilog {$W/src/board/$f.v}"; done
   echo "set_option -verilog_std sysv2017"
   echo "set_option -include_path {$W/src/board}"
   if [ "$MODE" = pnr ]; then

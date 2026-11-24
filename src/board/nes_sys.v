@@ -1,10 +1,11 @@
 // nes_sys.v : NES core + memories + flash-cart ("EverDrive" style) logic.
 //
 // Timing (clk = 21.6 MHz, a dot = 4 clk)
-//   Every scanline takes exactly 342 dots (1368 clk): the PPU runs its 341
-//   dots (340 on the short line) and then the whole machine waits for the
-//   next line. So the HDMI raster (855 x 524 at 27 MHz) stays locked, and the
-//   frame rate is 60.27 Hz (real NES: 60.10). The CPU and PPU cannot notice.
+//   The HDMI raster (858 x 525, 59.94 Hz) is the master: it gives one tick
+//   every two HDMI lines (1372.8 clk), 262 per frame, the last one 3 lines
+//   long. The PPU runs its 341 dots (1364 clk) after each tick and then the
+//   whole machine waits for the next one; scanline 0 waits for the frame
+//   tick. Real NES: 60.10 Hz. The CPU and PPU cannot notice.
 //   Inside a dot: ce ends slot 3; the memory request is registered at the
 //   end of slot 1 (2 clk later) and the data is delivered 5 clk after that,
 //   1 clk before the ce of the next dot. The PPU uses its data at that ce or
@@ -39,7 +40,9 @@ module nes_sys(
   output            pix_we,
   output     [8:0]  pix_addr,    // {scanline[0], x}
   output     [5:0]  pix_color,
-  output reg        frame_t,     // toggles when scanline 0 starts
+  input             line_t,      // HDMI: toggles at every tick
+  input             line_f,      // HDMI: the tick is the frame one (scanline 0)
+  output reg        locked,      // the NES was waiting at the frame tick
   output reg        menu,
   output            sd_active,
   output            sd_sck, sd_cmd, sd_cs,
@@ -66,16 +69,24 @@ module nes_sys(
   end
 
   // --- dot / line sequencer -------------------------------------------------
+  localparam [10:0] WAIT = 11'd1372;
   reg  [10:0] sc;
+  reg  [3:0]  lt;
+  reg  [1:0]  lf;
+  wire tick = lt[3] != lt[2];    // one clk later than lf
   wire [8:0]  cycle, scanline;
   wire go = !(cycle == 0 && sc[10:2] != 0);
   wire ce = go && sc[1:0] == 2'd3;
   always @(posedge clk) begin
-    if (reset || sc == 11'd1367) sc <= 0;
-    else                         sc <= sc + 1'b1;
-    if (!reset && sc == 1 && scanline == 0) frame_t <= !frame_t;
+    lt <= {lt[2:0], line_t};
+    lf <= {lf[0], line_f};
+    if (reset) sc <= WAIT;
+    else if (tick && cycle == 0 && (scanline != 0 || lf[1])) sc <= 0;
+    else if (sc != WAIT) sc <= sc + 1'b1;
+    if (reset) locked <= 0;
+    else if (tick && lf[1]) locked <= (cycle == 0 && scanline == 0);
   end
-  initial begin sc = 0; frame_t = 0; end
+  initial begin sc = WAIT; lt = 0; lf = 0; locked = 0; end
 
   // --- NES ------------------------------------------------------------------
   wire [5:0]  color;

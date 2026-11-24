@@ -13,11 +13,13 @@
         <File path="src/nes/nes.v" type="file.verilog" enable="1"/>
         <File path="src/nes/ppu.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes2hdmi.v" type="file.verilog" enable="1"/>
+        <File path="src/board/hdmi_audio.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes_palette.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes_sys.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes_top.v" type="file.verilog" enable="1"/>
-        <File path="src/board/hdmi/hdmi_impl.vhd" type="file.vhdl" enable="1"/>
-        <File path="src/board/hdmi/hdmi_module.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/board/hdmi/hdmi_tx.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/board/hdmi/hdmi_phy.vhd" type="file.vhdl" enable="1"/>
+        <File path="src/board/hdmi/clk_27x5.vhd" type="file.vhdl" enable="1"/>
         <File path="src/board/hdmi/tmds_encoder_2.vhd" type="file.vhdl" enable="1"/>
         <File path="src/memory/psram_chan.vhd" type="file.vhdl" enable="1"/>
         <File path="src/board/nes_tn9k.cst" type="file.cst" enable="1"/>
