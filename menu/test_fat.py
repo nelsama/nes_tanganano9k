@@ -25,6 +25,14 @@ class Img:
                 o = (i * s.spc + k) * 512
                 s.sec[s.data + (c - 2) * s.spc + k] = data[o:o + 512].ljust(512, b'\0')
         return cl[0]
+    def contiguo(s, nbytes, start, hueco=False):
+        """Clústeres seguidos desde start (sin datos: el archivo vale cero);
+        con hueco, la cadena salta un clúster a la mitad."""
+        n = -(-nbytes // (s.spc * 512))
+        cl = list(range(start, start + n))
+        if hueco: cl = cl[:n // 2] + [c + 1 for c in cl[n // 2:]]
+        for a, b in zip(cl, cl[1:] + [0x0FFFFFFF]): s.fat[a] = b
+        return cl[0]
     def write(s, path):
         b = bytearray(512); b[11:13] = struct.pack('<H', 512); b[13] = s.spc
         b[14:16] = struct.pack('<H', s.res); b[16] = 2
@@ -40,13 +48,14 @@ class Img:
             for k, v in s.sec.items(): f.seek(k * 512); f.write(v)
 
 cnt = [0]
-def dirent(name, cl, size, isdir=False, attr=None):
+def dirent(name, cl, size, isdir=False, attr=None, short=None):
     cnt[0] += 1
-    short = (b'F%06d ' % cnt[0]) + (b'   ' if isdir else b'NES')
+    short = short or (b'F%06d ' % cnt[0]) + (b'   ' if isdir else b'NES')
     if name == '..': short = b'..         ';
     out = b''
     if name != '..':
-        u = name.encode('utf-16le') + b'\0\0'
+        u = name.encode('utf-16le')
+        if len(name) % 13: u += b'\0\0'          # (como FAT: sin terminador si llena la entrada)
         while len(u) % 26: u += b'\xff\xff'
         ch = [u[i:i + 26] for i in range(0, len(u), 26)]
         for i in reversed(range(len(ch))):
@@ -78,6 +87,7 @@ static void dump(u32 dir,int lv){for(u16 sk=0;;sk++){if(!fat_list(dir,sk)){print
   return;}}}
 int main(int c,char**v){f=fopen(v[1],"rb");if(!fat_mount()){printf("MOUNT %d\n",fat_err);return 0;}
  if(c==2){dump(0,0);return 0;}
+ if(!strcmp(v[2],"sav")){fat_sav();printf("%d %lu\n",sav_ok,(unsigned long)sav_lba);return 0;}
  int r=fat_load(strtoul(v[2],0,10));printf("%d %d %04x\n",r,fat_err,fl);
  f=fopen(v[3],"wb");fwrite(mem,1,sizeof mem,f);fclose(f);}
 '''
@@ -100,13 +110,21 @@ for part, spc in ((0, 1), (2048, 8), (2048, 64)):
     d = b''.join(dirent(n, c, len(r)) for n, (r, c) in files.items())
     sub = dirent('..', 0, 0, True) + b''.join(dirent('file %02d.nes' % i, files['big.nes'][1], 9) for i in range(48))
     subc = im.alloc(sub, True)
+    SAVB = (2 + 256 * 16) * 512
+    savc = im.contiguo(SAVB, 15000, hueco=(spc == 64))
     root = dirent('VOL', 0, 0, attr=8) + dirent('Games', subc, 0, True) + d
+    root += dirent('NES_SAVES.DAT', savc, SAVB, short=b'NES_SA~1DAT')
     root += b'\xe5' + dirent('deleted.nes', 5, 0)[1:32] + b'\xe5' + dirent('x.nes', 5, 0)[33:]
     im.alloc(root, True, first=2)
     p = os.path.join(B, 't.img'); im.write(p)
     L = run(p).splitlines()
     names = [x.split(' ', 3)[3] for x in L]
     check(names == ['Games', '..'] + ['file %02d.nes' % i for i in range(48)] + [n[:27] for n in files], 'list %s' % L)
+    sv = run(p, 'sav').split()
+    if spc == 64:
+        check(sv[0] == '0', 'NES_SAVES.DAT fragmentado aceptado')
+    else:
+        check(sv == ['1', str(im.data + (savc - 2) * spc)], 'NES_SAVES.DAT %s' % sv)
     for n, (r, c) in files.items():
         out = run(p, str(c), os.path.join(B, 'm.bin')).split()
         if n in ('bad mapper.nes', 'trainer.nes'):

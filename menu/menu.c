@@ -90,6 +90,29 @@ u8 sd_dma(u32 lba, u8 die, u32 addr) {
   return 1;
 }
 u8 sd_read(u32 lba) { return sd_dma(lba, 2, 0); }   // menu RAM $6000
+// buf ($6000) -> sector lba
+static u8 sd_write(u32 lba) {
+  u16 i;
+  if (!sdhc) lba <<= 9;
+  if (command(24, lba, 0xFF)) { deselect(); return 0; }
+  xfer(0xFF);
+  xfer(0xFE);
+  for (i = 0; i < 512; ++i) xfer(buf[i]);
+  xfer(0xFF); xfer(0xFF);
+  if ((xfer(0xFF) & 0x1F) != 0x05) { deselect(); return 0; }
+  for (i = 0; i < 60000U; ++i) if (xfer(0xFF)) break;   // ocupada mientras da 0
+  deselect();
+  return i < 60000U;
+}
+// 512 bytes de la PSRAM (die 0) -> buf
+static void ps_buf(u32 addr) {
+  REG(0x4022) = (u8)addr;
+  REG(0x4023) = (u8)(addr >> 8);
+  REG(0x4024) = (u8)(addr >> 16);
+  REG(0x4029) = 1;
+  while (SPI_ST & 0x80) ;
+  fat_olvida();
+}
 void set_flags(u8 lo, u8 hi) { REG(0x4026) = lo; REG(0x4027) = hi; }
 
 // --- screen -------------------------------------------------------------------
@@ -172,6 +195,7 @@ static void draw(void) {
   if (page) at(3, 23, "< LEFT");
   if (list_more) at(21, 23, "RIGHT >");
   at(3, 25, "A OPEN  B BACK  SEL+<> x8");
+  if (!sav_ok) at(3, 27, "NO NES_SAVES.DAT: NO SAVING");
   vaddr(0x3F00);
   PPUDATA = 0x0F;
   if (list_len) at(1, sel + 5, ">");
@@ -189,6 +213,65 @@ static void move(u8 n) {
 }
 
 static u8 rep;
+
+// --- partidas (NES_SAVES.DAT) -------------------------------------------------------
+// Al lanzar un juego con batería se busca su hueco en NES_SAVES.DAT (por una clave:
+// el primer sector del .nes y su nombre) y sus 8 KB pasan a la RAM del cartucho
+// en la PSRAM. Queda anotado en la RAM del menú, que sobrevive al juego: al
+// volver al menú con S2, esos 8 KB se escriben en su hueco.
+#define REC ((u8 *)0x7F00)            // 'S', 'V', hueco, base (alto) en la PSRAM
+static u32 sav_base(u8 hi) { return (u32)hi << 16; }
+static u32 sav_dat(u8 hueco, u8 k) {
+  return sav_lba + SAV_IDX + (u32)hueco * SAV_SEC + k;
+}
+// hueco de la clave (o uno libre, que se anota): 1 + hueco, 0 si no hay sitio
+static u16 sav_hueco(u32 clave) {
+  u8 s, e, libre_s = 0xFF, libre_e = 0;
+  u32 *t = (u32 *)buf;
+  for (s = 0; s < SAV_IDX; ++s) {
+    if (!sd_read(sav_lba + s)) return 0;
+    fat_olvida();
+    for (e = 0; e < 128; ++e) {
+      if (t[e] == clave) return 1 + s * 128 + e;
+      if (!t[e] && libre_s == 0xFF) { libre_s = s; libre_e = e; }
+    }
+  }
+  if (libre_s == 0xFF) return 0;
+  if (!sd_read(sav_lba + libre_s)) return 0;
+  fat_olvida();
+  t[libre_e] = clave;
+  if (!sd_write(sav_lba + libre_s)) return 0;
+  return 1 + libre_s * 128 + libre_e;
+}
+static void partida_carga(const char *nombre) {
+  u16 a = rom_ka, b = rom_kb, h;
+  u8 i, hi;
+  for (i = 0; i < NAME_N && nombre[i]; ++i) { a += (u8)nombre[i]; b += a; }
+  h = sav_hueco((((u32)b << 16) | a) | 1);
+  if (!h) return;
+  --h;
+  hi = rom_mapper == 5 ? 0x10 : 0x3C;           // MMC5: su RAM en $100000
+  for (i = 0; i < SAV_SEC; ++i)
+    if (!sd_dma(sav_dat((u8)h, i), 0, sav_base(hi) + ((u32)i << 9))) return;
+  REC[2] = (u8)h;
+  REC[3] = hi;
+  REC[0] = 'S';
+  REC[1] = 'V';
+}
+static void partida_guarda(void) {
+  u8 i;
+  if (REC[0] != 'S' || REC[1] != 'V' || !sav_ok) return;
+  off();
+  cls();
+  title();
+  at(4, 12, "SAVING...");
+  on();
+  for (i = 0; i < SAV_SEC; ++i) {
+    ps_buf(sav_base(REC[3]) + ((u32)i << 9));
+    if (!sd_write(sav_dat(REC[2], i))) { fat_err = E_READ; return; }
+  }
+  REC[0] = 0;
+}
 
 static void browse(void) {
   u8 redraw, step;
@@ -235,6 +318,7 @@ static void browse(void) {
         } else {
           off();
           if (fat_load(e->cl)) {
+            if (rom_bat && sav_ok) partida_carga(e->name);
             PPUCTRL = 0;
             PPUMASK = 0;
             REG(0x4028) = 1;                    // run the game
@@ -267,7 +351,11 @@ void main(void) {
   cls();
   for (;;) {
     fat_err = E_SD;
-    if (sd_init() && fat_mount()) browse();
+    if (sd_init() && fat_mount()) {
+      fat_sav();
+      partida_guarda();
+      if (!fat_err) browse();
+    }
     fail();
   }
 }

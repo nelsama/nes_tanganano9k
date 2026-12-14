@@ -24,6 +24,9 @@
 //   $4022/23/24 W PSRAM byte address, low / mid / high
 //   $4025 W 0/1: copy 512 SPI bytes to that PSRAM die (rendering off)
 //           2  : copy them to the menu RAM; the address increments
+//   $4029 W copy 512 bytes from PSRAM die 0 (at the address) to the menu
+//           RAM $6000-$61FF (to save the game's battery RAM); the address
+//           increments. Busy in $4021 bit 7.
 //   $6000-$7FFF menu RAM (8 KB BSRAM)
 //   $4026/27 W mapper flags low / high
 //   $4028 W leave the menu: reset and run the game
@@ -131,6 +134,12 @@ module nes_sys(
 
   // DMA side (below)
   reg        dma_wr;
+  reg        rdma;               // PSRAM -> menu RAM ($4029)
+  reg [2:0]  rph;
+  reg [8:0]  rd_cnt, rd_a;
+  reg        rd_we;
+  reg [7:0]  rd_d;
+  wire       rd_go = rdma && rph == 0;
   reg [1:0]  dma_die;
   reg [21:0] dma_a;
   reg [7:0]  dma_d;
@@ -151,6 +160,7 @@ module nes_sys(
       end
     end
     // in the menu (rendering off) the CPU and PPU leave the PSRAM alone
+    if (rd_go) begin t0 <= !t0; we0 <= 0; a0 <= dma_a; end
     if (dma_wr) begin
       if (dma_die == 0) begin t0 <= !t0; we0 <= 1; a0 <= dma_a; d0 <= dma_d; end
       if (dma_die == 1) begin t1 <= !t1; we1 <= 1; a1 <= dma_a; d1 <= dma_d; end
@@ -176,9 +186,10 @@ module nes_sys(
   reg [7:0] mram[0:8191];
   reg [7:0] q_mm;
   wire        mm_dma = dma_wr && dma_die[1];
-  wire [12:0] mm_a   = mm_dma ? dma_a[12:0] : cpu_a[12:0];
+  wire [12:0] mm_a   = rd_we ? {4'b0000, rd_a} : mm_dma ? dma_a[12:0] : cpu_a[12:0];
   always @(posedge clk) begin
-    if (mm_dma || slot1 && cpu_w && sel_ram) mram[mm_a] <= mm_dma ? dma_d : pdo;
+    if (rd_we) mram[mm_a] <= rd_d;
+    else if (mm_dma || slot1 && cpu_w && sel_ram) mram[mm_a] <= mm_dma ? dma_d : pdo;
     else if (slot1) q_mm <= mram[mm_a];
   end
 
@@ -207,13 +218,25 @@ module nes_sys(
   wire [7:0] spi_rx;
   assign sd_cs = cs;
   assign sd_active = dma;
-  initial begin cs = 1; fast = 0; spi_go = 0; dma = 0; dma_wr = 0; flags = 0; end
+  initial begin cs = 1; fast = 0; spi_go = 0; dma = 0; dma_wr = 0; flags = 0; rdma = 0; rd_we = 0; end
 
   always @(posedge clk) begin
-    spi_go <= 0; launch <= 0; dma_wr <= 0;
+    spi_go <= 0; launch <= 0; dma_wr <= 0; rd_we <= 0;
     if (dma_wr) dma_a <= dma_a + 1'b1;
+    // PSRAM -> menu RAM: one read every 7 clk (the word is there after 5)
+    if (rdma) begin
+      rph <= (rph == 6) ? 3'd0 : rph + 1'b1;
+      if (rph == 6) begin
+        rd_d <= a0[0] ? w0[15:8] : w0[7:0];
+        rd_a <= rd_cnt;
+        rd_we <= 1;
+        dma_a <= dma_a + 1'b1;
+        rd_cnt <= rd_cnt + 1'b1;
+        if (rd_cnt == 511) rdma <= 0;
+      end
+    end
     if (reset) begin
-      cs <= 1; fast <= 0; dma <= 0;
+      cs <= 1; fast <= 0; dma <= 0; rdma <= 0;
     end else begin
       if (reg_w) case (cpu_a[3:0])
         4'h0: begin spi_tx <= pdo; spi_go <= 1; end
@@ -225,6 +248,7 @@ module nes_sys(
         4'h6: flags[7:0] <= pdo;
         4'h7: flags[15:8] <= pdo;
         4'h8: launch <= 1;
+        4'h9: begin rdma <= 1; rph <= 0; rd_cnt <= 0; end
         default: ;
       endcase
       if (dma && spi_done) begin
@@ -234,7 +258,7 @@ module nes_sys(
         else spi_go <= 1;
       end
     end
-    ext_q <= cpu_a[15] ? q_mr : sel_ram ? q_mm : cpu_a[0] ? {spi_busy | spi_go | dma, 7'd0} : spi_rx;
+    ext_q <= cpu_a[15] ? q_mr : sel_ram ? q_mm : cpu_a[0] ? {spi_busy | spi_go | dma | rdma, 7'd0} : spi_rx;
   end
   nes_spi u_spi(.clk(clk), .go(spi_go), .fast(fast), .tx(spi_tx), .rx(spi_rx),
     .busy(spi_busy), .done(spi_done), .sck(sd_sck), .mosi(sd_cmd), .miso(sd_dat0));

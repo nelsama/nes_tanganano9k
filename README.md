@@ -5,6 +5,11 @@ Nucleo NES (fpganes, GPL), HDMI 480p con audio 48 kHz, audio PWM, juegos .nes de
 - SD: FAT32 (SDHC), los .nes en cualquier carpeta.
 - Menu: arriba/abajo elige, A o Start abre, B vuelve, izq/der cambia de pagina.
 - S2: volver al menu. S1: reset.
+- Partidas (juegos con bateria): crear una vez `NES_SAVES.DAT` en la raiz de la SD
+  con `py tools/crear_saves.py E:\` (2 MB, hasta 256 juegos de 8 KB). Al
+  lanzar el juego se carga su partida; **se guarda al volver al menu con S2**
+  (sale "SAVING..."). Si se apaga sin pulsar S2, se pierde lo jugado desde
+  la ultima vez. Si el menu dice "NO NES_SAVES.DAT", falta o esta fragmentado.
 - `bash menu/build.sh`      recompila el menu (cc65)
 - `python menu/test_fat.py` prueba el FAT32 y el cargador en el PC (gcc)
 

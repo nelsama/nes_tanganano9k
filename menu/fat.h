@@ -22,6 +22,16 @@ extern u8 fat_err, list_len, list_more, rom_mapper;
 u8 fat_mount(void);
 u8 fat_list(u32 dir, u16 page);       // dir 0 = root; list_page = page shown
 u8 fat_load(u32 cl);
+// partidas: NES_SAVES.DAT en la raíz, contiguo, de SAV_BYTES (tools/crear_saves.py)
+#define SAV_SLOTS 256
+#define SAV_IDX 2                     // sectores del índice (clave de 4 B por hueco)
+#define SAV_SEC 16                    // 8 KB por partida
+#define SAV_BYTES ((u32)(SAV_IDX + SAV_SLOTS * SAV_SEC) * 512)
+extern u8 sav_ok, rom_bat;
+extern u32 sav_lba;
+extern u16 rom_ka, rom_kb;            // suma de Fletcher del primer sector del .nes
+u8 fat_sav(void);                     // busca NES_SAVES.DAT (sav_ok, sav_lba)
+void fat_olvida(void);                // el búfer ya no es el sector que era
 // provided by the platform
 u8 sd_read(u32 lba);                  // sector -> buf
 u8 sd_dma(u32 lba, u8 die, u32 addr); // sector -> PSRAM

@@ -194,6 +194,60 @@ static const u8 mappers[] = {0, 1, 2, 3, 4, 5, 7, 9, 11, 13, 15, 28, 34, 41, 47,
   68, 69, 71, 79, 105, 113, 118, 119, 158, 228, 232, 234};
 u8 rom_mapper;
 
+u8 sav_ok, rom_bat;
+u32 sav_lba;
+u16 rom_ka, rom_kb;
+
+void fat_olvida(void) { buf_lba = 0xFFFFFFFFUL; }
+
+// NES_SAVES.DAT en la raíz: del tamaño justo (o más) y en clústeres
+// seguidos, así el menú escribe sus sectores sin tocar la FAT. El nombre no
+// cabe en 8.3: se busca por el nombre largo (13 letras: una sola entrada LFN).
+u8 fat_sav(void) {
+  u16 o, n;
+  u8 i, c, *p, larga = 0;
+  u32 cl = 0, c2, nx;
+  static const char nom[] = "nes_saves.dat";
+  sav_ok = 0;
+  seek0(0);
+  for (;;) {
+    if (!sector(cur_lba)) return 0;
+    for (o = 0; o < 512; o += 32) {
+      p = buf + o;
+      if (p[0] == 0) goto fin;
+      if (p[0] != 0xE5 && (p[11] & 0x3F) == 0x0F) {   // nombre largo
+        larga = 0;
+        if (p[0] == 0x41) {                         // la única (y última) entrada
+          for (i = 0; i < 13; ++i) {
+            c = p[lfn_pos[i]];
+            if (c >= 'A' && c <= 'Z') c += 32;
+            if (p[lfn_pos[i] + 1] || c != nom[i]) break;
+          }
+          larga = (i == 13);
+        }
+        continue;
+      }
+      if (larga && p[0] != 0xE5 && !(p[11] & 0x18)) {
+        if (rd32(o + 28) < SAV_BYTES) return 0;
+        cl = ((u32)rd16(o + 20) << 16) | rd16(o + 26);
+        goto fin;
+      }
+      larga = 0;
+    }
+    if (!advance()) break;
+  }
+fin:
+  if (cl < 2) return 0;
+  n = (u16)((SAV_BYTES / 512 + spc - 1) / spc);   // clústeres que hacen falta
+  for (c2 = cl; --n; c2 = nx) {
+    nx = next_cluster(c2);
+    if (nx != c2 + 1) return 0;                   // fragmentado
+  }
+  sav_lba = data_lba + (cl - 2) * spc;
+  sav_ok = 1;
+  return 1;
+}
+
 static u8 size_code(u8 n) {
   u8 c = 0, v = 1;
   while (v < n && c < 7) { v <<= 1; ++c; }
@@ -220,6 +274,9 @@ u8 fat_load(u32 cl) {
   prg = buf[4];
   chr = buf[5];
   fl6 = buf[6];
+  rom_bat = fl6 & 2;                           // RAM con batería
+  rom_ka = rom_kb = 0;
+  for (k = 0; k < 512; ++k) { rom_ka += buf[k]; rom_kb += rom_ka; }
   rom_mapper = fl6 >> 4;
   if (!buf[12] && !buf[13] && !buf[14] && !buf[15]) rom_mapper |= buf[7] & 0xF0;
   if (fl6 & 4) return 0;                       // trainer

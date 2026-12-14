@@ -98,7 +98,12 @@ module MMC1(input clk, input ce, input reset,
     3'b11_1: prgsel = 4'b1111;
     endcase
   end
-  wire [21:0] prg_aout_tmp = {4'b00_00,  prgsel, prg_ain[13:0]};
+  // TN9K: SUROM (512 KB de PRG, p. ej. Dragon Warrior III y IV): el bit 4 del
+  // banco de CHR $0000 es el A18 de la PRG (elige la mitad de 256 KB; vale
+  // también para el banco fijo). Sólo con PRG de 512 KB (código de tamaño 5).
+  wire surom = (flags[10:8] == 3'd5);
+  wire prg_a18 = surom & chr_bank_0[4];
+  wire [21:0] prg_aout_tmp = {3'b000, prg_a18, prgsel, prg_ain[13:0]};
 
   // The CHR bank to load. Each increment here is 4 kb. So valid values are 0..31.
   reg [4:0] chrsel;
