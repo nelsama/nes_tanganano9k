@@ -223,6 +223,12 @@ u8 fat_load(u32 cl) {
   rom_mapper = fl6 >> 4;
   if (!buf[12] && !buf[13] && !buf[14] && !buf[15]) rom_mapper |= buf[7] & 0xF0;
   if (fl6 & 4) return 0;                       // trainer
+  // cabeceras malas: un mapper 0 que no puede serlo (NROM tiene 8 KB de CHR
+  // y hasta 32 KB de PRG), como Donkey Kong Classics con "DiskDude!"
+  if (rom_mapper == 0) {
+    if (prg <= 2 && chr > 1 && chr <= 4) rom_mapper = 3;      // CNROM
+    else if (chr == 0 && prg > 2 && prg <= 16) rom_mapper = 2; // UNROM
+  }
   fat_err = E_MAP;
   for (i = 0; i < sizeof(mappers) && mappers[i] != rom_mapper; ++i) ;
   if (i == sizeof(mappers) || (fl6 & 8)) return 0;

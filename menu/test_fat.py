@@ -95,7 +95,7 @@ for part, spc in ((0, 1), (2048, 8), (2048, 64)):
             ('A very long file name that does not fit (U).nes', ines(4, 16, 16), True),
             ('chr ram.nes', ines(2, 8, 0), True), ('big.nes', ines(4, 32, 32), False),
             ('short.nes', ines(1, 2, 1)[:-16], False), ('bad mapper.nes', ines(90, 1, 1), False),
-            ('trainer.nes', ines(0, 1, 1, 4), False)):
+            ('trainer.nes', ines(0, 1, 1, 4), False), ('cnrom malo.nes', ines(0, 2, 4), False)):
         files[name] = (rom, im.alloc(rom, frag))
     d = b''.join(dirent(n, c, len(r)) for n, (r, c) in files.items())
     sub = dirent('..', 0, 0, True) + b''.join(dirent('file %02d.nes' % i, files['big.nes'][1], 9) for i in range(48))
@@ -118,6 +118,8 @@ for part, spc in ((0, 1), (2048, 8), (2048, 64)):
         got = m[(1 << 22) + 0x200000:][:len(want)]
         check(got == want, n + ' chr')
         sc = lambda x: max(0, (max(x, 1) - 1).bit_length())
-        exp = (r[6] >> 4) | (r[7] & 0xF0) | sc(r[4]) << 8 | sc(r[5]) << 11 | (r[6] & 1) << 14 | (0 if r[5] else 0x8000)
+        mp = (r[6] >> 4) | (r[7] & 0xF0)
+        if n == 'cnrom malo.nes': mp = 3
+        exp = mp | sc(r[4]) << 8 | sc(r[5]) << 11 | (r[6] & 1) << 14 | (0 if r[5] else 0x8000)
         check(int(out[2], 16) == exp, n + ' flags %s %04x' % (out[2], exp))
 print('OK' if ok else 'FAILED')
