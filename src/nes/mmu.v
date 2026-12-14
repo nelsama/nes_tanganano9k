@@ -421,6 +421,7 @@ module MMC5(input clk, input ce, input reset,
             chr_bank_8, chr_bank_9, chr_bank_a, chr_bank_b;
   reg [1:0] upper_chr_bank_bits;
   reg chr_last; // Which CHR set was written to last?
+  reg old_ppu_sprite16;
   
   reg [4:0] vsplit_startstop;
   reg vsplit_enable, vsplit_side;
@@ -487,13 +488,18 @@ module MMC5(input clk, input ce, input reset,
         endcase
         
         // Remember which set of CHR was written to last.
+        // TN9K (from MiSTer): with 8x8 sprites a bank write selects set 0
         if (prg_ain[9:0] >= 10'h120 && prg_ain[9:0] < 10'h130)
-          chr_last <= prg_ain[3];
+          chr_last <= prg_ain[3] & ppu_sprite16;
       end
       
       // Mode 0/1 - Not readable (returns open bus), can only be written while the PPU is rendering (otherwise, 0 is written)
       // Mode 2 - Readable and writable
       // Mode 3 - Read-only
+      // TN9K (from MiSTer): changing the sprite size to 8x8 selects set 0
+      old_ppu_sprite16 <= ppu_sprite16;
+      if (old_ppu_sprite16 && !ppu_sprite16)
+        chr_last <= 0;
       if (prg_write && prg_ain[15:10] == 6'b010111) begin // $5C00-$5FFF
         if (extended_ram_mode != 3)
           expansion_ram[prg_ain[9:0]] <= (extended_ram_mode[1] || ppu_in_frame) ? prg_din : 0;
@@ -520,13 +526,16 @@ module MMC5(input clk, input ce, input reset,
   end
   
   // Determine IRQ handling
-  reg last_scanline, irq_trig;
+  // TN9K (from MiSTer, "fixes Castlevania 3"): no IRQ while rendering is
+  // off, acknowledged when vblank starts, and fired on the right line
+  // (irq_trig was registered: one line late).
+  reg last_scanline;
+  wire irq_trig = (irq_scanline != 0 && irq_scanline < 240 && ppu_scanline == {1'b0, irq_scanline});
   always @(posedge clk) if (ce) begin
-    if (prg_read && prg_ain == 16'h5204)
-      irq_pending <= 0;
-    irq_trig <= (irq_scanline != 0 && irq_scanline < 240 && ppu_scanline == {1'b0, irq_scanline});
     last_scanline <= ppu_scanline[0];
-    if (ppu_scanline[0] != last_scanline && irq_trig)
+    if ((prg_read && prg_ain == 16'h5204) || !ppu_in_frame)
+      irq_pending <= 0;
+    else if (ppu_scanline[0] != last_scanline && irq_trig)
       irq_pending <= 1;
   end
   assign irq = irq_pending && irq_enable;
@@ -651,7 +660,8 @@ module MMC5(input clk, input ce, input reset,
   // Otherwise, the last set of registers written to (either $5120-$5127 or $5128-$512B) will be used for all graphics.
   // 0 if using $5120-$5127, 1 if using $5128-$512F
   wire is_bg_fetch = !(ppu_cycle[8] && !ppu_cycle[6]);
-  wire chrset = ppu_sprite16 ? is_bg_fetch : chr_last; 
+  // TN9K (from MiSTer): separate sets only while rendering
+  wire chrset = (ppu_sprite16 && ppu_in_frame) ? is_bg_fetch : chr_last;
   reg [9:0] chrsel;
   always @* begin
     casez({chr_mode, chr_ain[12:10], chrset})
