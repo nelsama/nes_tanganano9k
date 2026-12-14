@@ -17,7 +17,7 @@
 //   CHR ROM / RAM     : PSRAM die 1.
 //
 // Menu mode (after power-on or S2): the CPU sees the menu program at
-// $8000-$FFFF, 8 KB CHR RAM, and these registers:
+// $8000-$FFFF, 2 KB CHR RAM (BSRAM, mirrored), and these registers:
 //   $4020 W send SPI byte          R last byte received
 //   $4021 W bit 0 CS (1 = high), bit 1 fast clock
 //         R bit 7 SPI or DMA busy
@@ -122,13 +122,17 @@ module nes_sys(
   wire slot1 = go && !reset && sc[1:0] == 2'd1;
   wire p_wram = pa[21:18] == 4'b1110;
   wire c_vram = ca[21:18] == 4'b1100;
-  wire p_ps = !p_wram && !ext_cs, c_ps = !c_vram;
+  // in the menu, its CHR RAM (the font, 2 KB) is a BSRAM: the PPU does not
+  // touch the PSRAM, so the screen stays on while a game is loaded
+  wire c_menu = menu && ca[21:20] == 2'b10;
+  wire p_ps = !p_wram && !ext_cs, c_ps = !c_vram && !c_menu;
 
   reg        t0, t1;             // request toggles (die 0, die 1)
   reg        we0, we1;
   reg [21:0] a0, a1;
   reg [7:0]  d0, d1;
   reg        psel, csel;         // last read came from the PSRAM
+  reg        cmen;               // last PPU read came from the menu CHR
   reg [4:0]  pdly, cdly;         // delivery delay
   initial begin t0 = 0; t1 = 0; pdly = 0; cdly = 0; end
 
@@ -156,6 +160,7 @@ module nes_sys(
       if (crd || cwr) begin
         if (c_ps) begin t1 <= !t1; we1 <= cwr; a1 <= ca; d1 <= cdo; end
         csel <= c_ps;
+        cmen <= c_menu;
         cdly[0] <= crd;
       end
     end
@@ -180,6 +185,12 @@ module nes_sys(
   always @(posedge clk) begin
     if (slot1 && cwr && c_vram) ciram[ca[10:0]] <= cdo;
     else if (slot1 && crd) q_vr <= ciram[ca[10:0]];
+  end
+  reg [7:0] mchr[0:2047];
+  reg [7:0] q_mc;
+  always @(posedge clk) begin
+    if (slot1 && cwr && c_menu) mchr[ca[10:0]] <= cdo;
+    else if (slot1 && crd) q_mc <= mchr[ca[10:0]];
   end
   always @(posedge clk) if (slot1) q_mr <= mrom[cpu_a[13:0]];
   // menu RAM: single port, the DMA and the CPU never use it together
@@ -206,7 +217,7 @@ module nes_sys(
 
   always @(posedge clk) begin
     if (pdly[4]) q_cpu <= !psel ? q_wr : a0[0] ? w0[15:8] : w0[7:0];
-    if (cdly[4]) q_ppu <= !csel ? q_vr : a1[0] ? w1[15:8] : w1[7:0];
+    if (cdly[4]) q_ppu <= cmen ? q_mc : !csel ? q_vr : a1[0] ? w1[15:8] : w1[7:0];
   end
 
   // --- cart registers ---------------------------------------------------------

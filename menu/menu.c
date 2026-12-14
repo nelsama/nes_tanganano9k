@@ -137,14 +137,29 @@ static void hexb(u8 v) {
   PPUDATA = h[v >> 4];
   PPUDATA = h[v & 15];
 }
+// Barra de carga: 24 casillas en la fila BAR_Y (tile 1 vacía, 127 llena). La
+// pantalla sigue encendida (el menú lee su fuente de una BSRAM, no de la
+// PSRAM): las casillas se pintan en el VBLANK.
+#define BAR_Y 15
+#define BAR_N 24
+static u8 bar_hecho;
+static u16 bar_paso;
 void progress(u16 k, u16 total) {
-  // rendering stays off while loading (the DMA needs the PSRAM); the backdrop
-  // colour blinks instead
-  static const u8 c[4] = {0x01, 0x11, 0x21, 0x11};
-  total = k;
-  vaddr(0x3F00);
-  PPUDATA = c[(u8)(total >> 5) & 3];
-  vaddr(0x3F00);
+  u8 n;
+  if (k == 0) {
+    bar_hecho = 0;
+    bar_paso = total / BAR_N;
+    if (!bar_paso) bar_paso = 1;
+  }
+  n = (k >= total) ? BAR_N : (u8)(k / bar_paso);
+  if (n > BAR_N) n = BAR_N;
+  if (n <= bar_hecho) return;
+  vblank();
+  vaddr(0x2000 + (BAR_Y << 5) + 4 + bar_hecho);
+  for (; bar_hecho < n; ++bar_hecho) PPUDATA = 127;
+  PPUSCRL = 0;
+  PPUSCRL = 0;
+  PPUCTRL = 0;
 }
 static const char *const msgs[] = {"", "NO SD CARD", "SD READ ERROR", "NOT FAT32",
   "BAD NES FILE", "MAPPER NOT SUPPORTED", "BAD SIZE"};
@@ -179,6 +194,22 @@ static void fail(void) {
   PPUDATA = 0x0F;
   on();
   do { vblank(); readpad(); } while (!(pad_new & 0x80));
+}
+
+static void title(void);
+// Pantalla de carga: el nombre del juego y la barra vacía.
+static void cargando(const char *nombre) {
+  u8 i;
+  off();
+  cls();
+  title();
+  at(4, 11, "LOADING");
+  at(3, 13, nombre);
+  vaddr(0x2000 + (BAR_Y << 5) + 3);
+  PPUDATA = '[';
+  for (i = 0; i < BAR_N; ++i) PPUDATA = 1;
+  PPUDATA = ']';
+  on();
 }
 
 static void draw(void) {
@@ -316,7 +347,7 @@ static void browse(void) {
           }
           sel = 0;
         } else {
-          off();
+          cargando(e->name);
           if (fat_load(e->cl)) {
             if (rom_bat && sav_ok) partida_carga(e->name);
             PPUCTRL = 0;

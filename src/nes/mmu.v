@@ -61,16 +61,26 @@ module MMC1(input clk, input ce, input reset,
   reg [4:0] prg_bank;
   
   // Update shift register
+  // TN9K (MiSTer): reset values, and only the first of two consecutive writes
+  // counts (the second write of a read-modify-write instruction is ignored,
+  // as on the real MMC1).
+  reg delay_ctrl;
   always @(posedge clk) if (reset) begin
-    shift <= 1;
-    control <= 'hC;
+    shift <= 5'b10000;
+    control <= 5'b0_11_00;
+    chr_bank_0 <= 0;
+    chr_bank_1 <= 0;
+    prg_bank <= 5'b10000;
+    delay_ctrl <= 0;
   end else if (ce) begin
+    if (!(prg_write && prg_ain[15])) delay_ctrl <= 1'b0;
     if (prg_write && prg_ain[15]) begin
+      delay_ctrl <= 1'b1;
       if (prg_din[7]) begin
         shift <= 5'b10000;
         control <= control | 'hC;
 //        $write("MMC1 RESET!\n");
-      end else begin
+      end else if (!delay_ctrl) begin
         if (shift[0]) begin
 //          $write("MMC1 WRITE %X to %X!\n", {prg_din[0], shift[4:1]}, prg_ain);
           casez(prg_ain[14:13])
@@ -402,6 +412,7 @@ endmodule
 module MMC5(input clk, input ce, input reset,
             input [31:0] flags,
             input [19:0] ppuflags,
+            output exram_rd,                             // TN9K: ExRAM readable by the CPU (modes 2, 3)
             input [15:0] prg_ain, output [21:0] prg_aout,
             input prg_read, prg_write,                   // Read / write signals
             input [7:0] prg_din, output reg [7:0] prg_dout,
@@ -516,6 +527,7 @@ module MMC5(input clk, input ce, input reset,
     end
   end
   
+  assign exram_rd = extended_ram_mode[1];
   // Read from MMC5
   always @* begin
     prg_dout = 8'hFF; // By default open bus.
@@ -743,26 +755,29 @@ module Rambo1(input clk, input ce, input reset,
   reg mirroring;                     // 0 = vertical, 1 = horizontal
   reg irq_enable, irq_reload;        // IRQ enabled, and IRQ reload requested
   reg [7:0] irq_latch, counter;      // IRQ latch value and current counter
-  reg want_irq;
+  reg irq_delay;
   reg [7:0] chr_bank_0, chr_bank_1;  // Selected CHR banks
   reg [7:0] chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5;
   reg [7:0] chr_bank_8, chr_bank_9;
   reg [5:0] prg_bank_0, prg_bank_1, prg_bank_2;  // Selected PRG banks
-  reg irq_cycle_mode;
+  reg irq_cycle_mode, next_irq_cycle_mode;
   reg [1:0] cycle_counter;
  
-  // Mapper has vram_a10 wired to CHR A17
-  wire mapper64 = (flags[7:0] == 64);
+  // TN9K: IRQ, A12 filter and mirroring from MiSTer (mappers/MMC3.sv,
+  // commit 18abe15 "Mapper 64 (Rambo1): Fix irq (Klax)", 2025).
+  // Mapper 158 (not 64) has vram_a10 wired to CHR A17.
+  wire mapper158 = (flags[7:0] == 158);
 
-  reg is_interrupt;  // Not a reg!
-  
-  // This code detects rising edges on a12.
-  reg old_a12_edge;
-  reg [1:0] a12_ctr;
+  // This code detects rising edges on a12 (low for 16 M2 cycles before).
+  reg old_a12_edge, a12_edge_delayed;
+  reg [4:0] a12_ctr;
   wire a12_edge = (chr_ain[12] && a12_ctr == 0) || old_a12_edge;
   always @(posedge clk) begin
     old_a12_edge <= a12_edge && !ce;
-    a12_ctr <= chr_ain[12] ? 2'b11 : (a12_ctr != 0 && ce) ? a12_ctr - 2'b01 : a12_ctr;
+    if (ce) begin
+      if (chr_ain[12]) a12_ctr <= 5'd16;
+      else if (a12_ctr > 0) a12_ctr <= a12_ctr - 1'd1;
+    end
   end
   
   always @(posedge clk) if (reset) begin
@@ -773,17 +788,40 @@ module Rambo1(input clk, input ce, input reset,
     mirroring <= 0;
     {irq_enable, irq_reload} <= 0;
     {irq_latch, counter} <= 0;
-    want_irq <= 0;
+    irq_delay <= 0;
+    a12_edge_delayed <= 0;
+    next_irq_cycle_mode <= 0;
     {chr_bank_0, chr_bank_1} <= 0;
     {chr_bank_2, chr_bank_3, chr_bank_4, chr_bank_5} <= 0;
     {chr_bank_8, chr_bank_9} <= 0;
-    {prg_bank_0, prg_bank_1, prg_bank_2} <= 0;
+    {prg_bank_0, prg_bank_1, prg_bank_2} <= {18{1'b1}};
     irq_cycle_mode <= 0;
     cycle_counter <= 0;
     irq <= 0;
   end else if (ce) begin
-    cycle_counter <= cycle_counter + 1;
-        
+    // Process these before writes so irq_reload and cycle_counter register
+    // writes take precedence.
+    cycle_counter <= cycle_counter + 1'd1;
+    irq_cycle_mode <= next_irq_cycle_mode;
+    a12_edge_delayed <= a12_edge;
+    if (irq_cycle_mode ? (cycle_counter == 3) : a12_edge_delayed) begin
+      if (irq_reload) begin
+        counter <= (|irq_latch) ? (irq_latch | 8'h01) : 8'h00;  // OR with 1 if not zero
+        if (~|irq_latch && irq_enable) irq_delay <= 1;
+        irq_reload <= 0;
+      end else if (counter == 8'h00) begin
+        counter <= irq_latch;
+        if (~|irq_latch && irq_enable) irq_delay <= 1;
+      end else begin
+        counter <= counter - 1'd1;
+        if (counter == 8'h01 && irq_enable) irq_delay <= 1;
+      end
+    end
+    if (irq_delay) begin
+      irq <= 1;
+      irq_delay <= 0;
+    end
+
     if (prg_write && prg_ain[15]) begin
       case({prg_ain[14:13], prg_ain[0]})
       // Bank select ($8000-$9FFE, even)
@@ -807,27 +845,13 @@ module Rambo1(input clk, input ce, input reset,
       3'b01_1: begin end
       3'b10_0: irq_latch <= prg_din;                      // IRQ latch ($C000-$DFFE, even)
       3'b10_1: begin 
-                 {irq_reload, irq_cycle_mode} <= {1'b1, prg_din[0]}; // IRQ reload ($C001-$DFFF, odd)
+                 {irq_reload, next_irq_cycle_mode} <= {1'b1, prg_din[0]}; // IRQ reload ($C001-$DFFF, odd)
                  cycle_counter <= 0;
                end
-      3'b11_0: {irq_enable, irq} <= 2'b0;                 // IRQ disable ($E000-$FFFE, even)
-      3'b11_1: irq_enable <= 1;                           // IRQ enable ($E001-$FFFF, odd)
+      3'b11_0: {irq_enable, irq} <= 2'b00;                // IRQ disable ($E000-$FFFE, even)
+      3'b11_1: {irq_enable, irq} <= 2'b10;                // IRQ enable ($E001-$FFFF, odd)
       endcase
     end
-    is_interrupt = irq_cycle_mode ? (cycle_counter == 3) : a12_edge;
-    if (is_interrupt) begin
-      if (irq_reload || counter == 0) begin
-        counter <= irq_latch;
-        want_irq <= irq_reload;
-      end else begin
-        counter <= counter - 1;
-        want_irq <= 1;
-      end
-      if (counter == 0 && want_irq && !irq_reload && irq_enable)
-        irq <= 1;
-      irq_reload <= 0;
-    end
-    
   end
   // The PRG bank to load. Each increment here is 8kb. So valid values are 0..63.
   reg [5:0] prgsel;
@@ -862,7 +886,7 @@ module Rambo1(input clk, input ce, input reset,
   assign prg_aout = {3'b00_0,  prgsel, prg_ain[12:0]};
   assign {chr_allow, chr_aout} = {flags[15], 4'b10_00, chrsel, chr_ain[9:0]};
   assign prg_allow = prg_ain[15] && !prg_write;
-  assign vram_a10 = mapper64 ? chrsel[7] :  // Mapper 64 controls mirroring by switching the top bits of the CHR address
+  assign vram_a10 = mapper158 ? chrsel[7] :  // Mapper 158 controls mirroring by switching the top bits of the CHR address
                     mirroring ? chr_ain[11] : chr_ain[10];
   assign vram_ce = chr_ain[13];
 endmodule
@@ -1180,9 +1204,10 @@ module Mapper68(input clk, input ce, input reset,
                 output vram_ce);                             // True if the address should be routed to the internal 2kB VRAM.
   reg [6:0] chr_bank_0, chr_bank_1, chr_bank_2, chr_bank_3;
   reg [6:0] nametable_0, nametable_1;
-  reg [2:0] prg_bank;
+  reg [3:0] prg_bank;
+  reg ram_enable;
   reg use_chr_rom;
-  reg mirroring;
+  reg [1:0] mirroring;
   always @(posedge clk) if (reset) begin
     chr_bank_0 <= 0;
     chr_bank_1 <= 0;
@@ -1203,14 +1228,15 @@ module Mapper68(input clk, input ce, input reset,
       3: chr_bank_3  <= prg_din[6:0]; // $B000-$BFFF: 2kB CHR bank at $1800
       4: nametable_0 <= prg_din[6:0]; // $C000-$CFFF: 1kB Nametable register 0 at $2000
       5: nametable_1 <= prg_din[6:0]; // $D000-$DFFF: 1kB Nametable register 1 at $2400
-      6: {use_chr_rom, mirroring} <= {prg_din[4], prg_din[0]};  // $E000-$EFFF: Nametable control
-      7: prg_bank <= prg_din[2:0]; 
+      6: {use_chr_rom, mirroring} <= {prg_din[4], prg_din[1:0]};  // $E000-$EFFF: Nametable control
+      7: {ram_enable, prg_bank} <= prg_din[4:0];  // TN9K (MiSTer): + WRAM enable
       endcase
     end
   end
-  wire [2:0] prgout = (prg_ain[14] ? 3'b111 : prg_bank);
-  assign prg_aout = {5'b00_000, prgout, prg_ain[13:0]};
-  assign prg_allow = prg_ain[15] && !prg_write;
+  wire [3:0] prgout = (prg_ain[14] ? 4'b1111 : prg_bank);
+  wire prg_is_ram = (prg_ain[15:13] == 3'b011);
+  assign prg_aout = prg_is_ram ? {9'b11_1100_000, prg_ain[12:0]} : {4'b00_00, prgout, prg_ain[13:0]};
+  assign prg_allow = (prg_ain[15] && !prg_write) || (prg_is_ram && ram_enable);
 
   reg [6:0] chrout;  
   always @(*) begin
@@ -1221,7 +1247,8 @@ module Mapper68(input clk, input ce, input reset,
     3: chrout = chr_bank_3;
     endcase
   end
-  assign vram_a10 = mirroring ? chr_ain[11] : chr_ain[10];
+  assign vram_a10 = mirroring[1] ? mirroring[0] :              // one screen
+                    mirroring[0] ? chr_ain[11] : chr_ain[10];     // horizontal / vertical
   wire [6:0] nameout = (vram_a10 == 0) ? nametable_0 : nametable_1;
  
   assign chr_allow = flags[15];
@@ -1316,7 +1343,7 @@ module Mapper69(input clk, input ce, input reset,
     chrout = chr_bank[chr_ain[12:10]];
   end
   wire ram_cs = (prg_ain[15] == 0 && ram_select);
-  assign prg_aout = {1'b0, ram_cs, 2'b00, prgout[4:0], prg_ain[12:0]};
+  assign prg_aout = {ram_cs ? 4'b1111 : 4'b0000, prgout[4:0], prg_ain[12:0]};  // TN9K (MiSTer): RAM at $3C0000
   assign prg_allow = ram_cs ? ram_enable : !prg_write;
   assign chr_allow = flags[15];
   assign chr_aout = {4'b10_00, chrout, chr_ain[9:0]};
@@ -1439,19 +1466,21 @@ module NesEvent(input clk, input ce, input reset,
   end
   // In the official tournament, 'C' was closed, and the others were open, so the counter had to reach $2800000.
   assign irq = (counter[29:25] == 5'b10100);
+  // TN9K (MiSTer ab05dd2): fixed PRG banking
   always @(*) begin
     if (!prg_ain[15]) begin
-      // WRAM is always routed as usual.
-      prg_aout = mmc1_aout; 
-    end else if (!unlocked) begin
-      // Not initialized yet, mapper switch disabled.
-      prg_aout = {7'b00_0000_0, prg_ain[14:0]}; 
-    end else if (mmc1_chr[2] == 0) begin
-      // O=0:  Use first PRG chip (first 128k), use 'A' PRG Reg, 32k swap
-      prg_aout = {5'b00_000, mmc1_chr[1:0], prg_ain[14:0]};
+      // WRAM is always routed as usual (8KB).
+      prg_aout = {mmc1_aout[21:15], 2'b00, prg_ain[12:0]};
     end else begin
-      // O=1:  Use second PRG chip (second 128k), use 'B' PRG Reg, MMC1 style swap
-      prg_aout = mmc1_aout;
+      prg_aout[21:18] = 4'd0;
+      if (!unlocked)
+        prg_aout[17:15] = 3'd0;                          // not initialized yet
+      else if (mmc1_chr[2] == 0)
+        prg_aout[17:15] = {1'b0, mmc1_chr[1:0]};         // first chip, 32k swap
+      else
+        prg_aout[17:15] = {1'b1, mmc1_aout[16:15]};      // second chip, MMC1 style
+      prg_aout[14] = mmc1_aout[14];                      // MMC1 A14 goes to both chips
+      prg_aout[13:0] = prg_ain[13:0];
     end
   end
   // 8kB CHR RAM.
@@ -1581,7 +1610,15 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
                    output reg chr_allow,                            // CHR Allow write
                    output reg vram_a10,                             // CHR Value for A10 address line
                    output reg vram_ce,                              // CHR True if the address should be routed to the internal 2kB VRAM.
-                   output reg irq);
+                   output reg irq,
+                   // TN9K (MiSTer "open bus by default"): 1 = prg_dout is a real
+                   // value (MMC5 registers / ExRAM); otherwise reads where the
+                   // cartridge drives nothing return open bus.
+                   output prg_bus_write);
+  wire mmc5_exram_rd;
+  assign prg_bus_write = (flags[7:0] == 8'd5) &&
+                         ((prg_ain[15:10] == 6'b010111 && mmc5_exram_rd) ||
+                          prg_ain == 16'h5204 || prg_ain == 16'h5205 || prg_ain == 16'h5206);
   wire mmc0_prg_allow, mmc0_vram_a10, mmc0_vram_ce, mmc0_chr_allow;
   wire [21:0] mmc0_prg_addr, mmc0_chr_addr;
   MMC0 mmc0(clk, ce, flags, prg_ain, mmc0_prg_addr, prg_read, prg_write, prg_din, mmc0_prg_allow,
@@ -1611,7 +1648,7 @@ module MultiMapper(input clk, input ce, input ppu_ce, input reset,
   wire [21:0] mmc5_prg_addr, mmc5_chr_addr;
   wire [7:0] mmc5_chr_dout, mmc5_prg_dout;
   wire mmc5_has_chr_dout;
-  MMC5 mmc5(clk, ppu_ce, reset, flags, ppuflags, prg_ain, mmc5_prg_addr, prg_read, prg_write, prg_din, mmc5_prg_dout, mmc5_prg_allow,
+  MMC5 mmc5(clk, ppu_ce, reset, flags, ppuflags, mmc5_exram_rd, prg_ain, mmc5_prg_addr, prg_read, prg_write, prg_din, mmc5_prg_dout, mmc5_prg_allow,
                                    chr_ain, mmc5_chr_addr, mmc5_chr_dout, mmc5_has_chr_dout, 
                                    mmc5_chr_allow, mmc5_vram_a10, mmc5_vram_ce, mmc5_irq);
 

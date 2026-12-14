@@ -306,7 +306,7 @@ u8 fat_load(u32 cl) {
       if (!copy(1, 0x1FFFF0UL + ((u32)(k - np) << 9))) return 0;
     }
     addr = (addr + 512) & 0x3FFFFFUL;
-    if (!(k & 31)) progress(k, total);
+    progress(k, total);
     if (++k > total) break;
     if (!advance()) {
       if (!fat_err && k == total) break;       // file without the last 16 bytes
@@ -314,5 +314,6 @@ u8 fat_load(u32 cl) {
       return 0;
     }
   }
+  progress(total, total);
   return 1;
 }

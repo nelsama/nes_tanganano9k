@@ -267,10 +267,12 @@ module NES(input clk, input reset, input ce,
   wire [7:0] prg_dout_mapper, chr_from_ppu_mapper;
   wire cart_ce = (cpu_cycle_counter == 0) && ce;
   wire mapper_irq;
+  wire prg_bus_write;
   wire has_chr_from_ppu_mapper;
   MultiMapper multi_mapper(clk, cart_ce, ce, reset, mapper_ppu_flags, mapper_flags, 
                            prg_addr, prg_linaddr, prg_read, prg_write, prg_din, prg_dout_mapper, from_data_bus, prg_allow,
-                           chr_read, chr_addr, chr_linaddr, chr_from_ppu_mapper, has_chr_from_ppu_mapper, chr_allow, vram_a10, vram_ce, mapper_irq);
+                           chr_read, chr_addr, chr_linaddr, chr_from_ppu_mapper, has_chr_from_ppu_mapper, chr_allow, vram_a10, vram_ce, mapper_irq,
+                           prg_bus_write);
   assign chr_to_ppu = has_chr_from_ppu_mapper ? chr_from_ppu_mapper : memory_din_ppu;
                              
   // Mapper IRQ seems to be delayed by one PPU clock.   
@@ -295,6 +297,12 @@ module NES(input clk, input reset, input ce,
   assign cpu_a  = addr;
   assign cpu_w  = prg_write;
 
+  // TN9K (from MiSTer, "open bus by default"; it also fixes the crash of
+  // Battletoads Double Dragon at the first boss): where the cartridge drives
+  // nothing, a read returns the last value on the data bus, not $FF.
+  reg [7:0] open_bus_data;
+  always @(posedge clk) open_bus_data <= from_data_bus;
+
   always @* begin
     if (apu_cs) begin
       if (joypad1_cs)
@@ -309,8 +317,10 @@ module NES(input clk, input reset, input ce,
       from_data_bus = ext_dout;
     end else if (prg_allow) begin
       from_data_bus = memory_din_cpu;
-    end else begin
+    end else if (prg_bus_write) begin
       from_data_bus = prg_dout_mapper;
+    end else begin
+      from_data_bus = open_bus_data;
     end
   end
   
