@@ -1,10 +1,12 @@
 // nes2hdmi.v : NES pixels -> 720x480p raster (858 x 525 at 27 MHz, 59.94 Hz).
 // One NES line = 2 HDMI lines; the picture is 256 x 2.5 = 640 pixels wide
 // (centre pixel of every pair blended), 240 x 2 lines high. The raster is the
-// master: line_t toggles at the start of every even line (262 per frame) and
-// the NES starts a scanline; line_f = 1 marks line 522, where NES scanline 0
-// starts. NES line n is written during HDMI lines 2n-2 .. 2n-1 and shown in
-// 2n .. 2n+1 (2-line buffer).
+// master: line_t toggles 262 times per frame and the NES starts a scanline;
+// line_f = 1 marks the frame tick (scanline 0). The ticks are evenly spaced,
+// 1719 pixels (the last one 1791; a scanline needs 1705), so the NES never
+// stops for long: a long stop once per frame is heard as a 60 Hz buzz.
+// NES line n is shown in HDMI lines 2n .. 2n+1 (2-line buffer): written from
+// 560 pixels after the last read of line n-2, 650 before its own first read.
 // r, g, b, hs, vs, de come 2 clk after h_tx, v_tx (as hdmi_tx needs).
 module nes2hdmi(
   input             clk,        // NES side
@@ -18,6 +20,7 @@ module nes2hdmi(
   output reg        hs, vs, de
 );
   localparam H_TOT = 858, V_TOT = 525, X0 = 40;
+  localparam TICK = 1719, F_V = 522, F_H = 600;
 
   reg [5:0] lb[0:511];
   always @(posedge clk) if (we) lb[waddr] <= wdata;
@@ -25,7 +28,8 @@ module nes2hdmi(
   reg [9:0] h, v, h_d, v_d;
   reg [2:0] ph;       // phase of the 2.5x scaler, 0..4
   reg [7:0] px;
-  initial begin h = 0; v = 0; ph = 0; px = 0; line_t = 0; line_f = 0; end
+  reg [10:0] tc;      // pixels since the last tick
+  initial begin h = 0; v = 0; ph = 0; px = 0; line_t = 0; line_f = 0; tc = 0; end
 
   always @(posedge clk_pix) begin
     if (h == H_TOT - 1) begin
@@ -39,10 +43,11 @@ module nes2hdmi(
       if (ph == 1 || ph == 4) px <= px + 1'b1;
     end
 
-    if (h == 0 && !v[0] && v != 524) begin
-      line_t <= !line_t;
-      line_f <= (v == 522);
-    end
+    if (v == F_V && h == F_H) begin
+      line_t <= !line_t;  line_f <= 1;  tc <= 0;
+    end else if (tc == TICK - 1 && v != F_V) begin
+      line_t <= !line_t;  line_f <= 0;  tc <= 0;
+    end else if (tc != TICK) tc <= tc + 1'b1;
     // the picture pipeline is 4 stages long
     h_d <= h;  h_tx <= h_d;
     v_d <= v;  v_tx <= v_d;

@@ -16,3 +16,12 @@ set_multicycle_path -from [get_clocks {clk}] -to [get_clocks {memclk}] -setup -e
 set_multicycle_path -from [get_clocks {clk}] -to [get_clocks {memclk}] -hold -end 1
 set_multicycle_path -from [get_clocks {memclk}] -to [get_clocks {clk}] -setup -start 2
 set_multicycle_path -from [get_clocks {memclk}] -to [get_clocks {clk}] -hold -start 1
+// Exceptions with only 1 clk: sc makes ce, and q_ppu is delivered 1 clk
+// before the ce that uses it.
+set_multicycle_path -from [get_regs {u_sys/sc_*}] -to [get_clocks {clk}] -setup -end 1
+set_multicycle_path -from [get_regs {u_sys/sc_*}] -to [get_clocks {clk}] -hold -end 0
+set_multicycle_path -from [get_regs {u_sys/q_ppu_*}] -to [get_clocks {clk}] -setup -end 1
+set_multicycle_path -from [get_regs {u_sys/q_ppu_*}] -to [get_clocks {clk}] -hold -end 0
+report_timing -setup -from_clock [get_clocks {memclk}] -to_clock [get_clocks {memclk}] -max_paths 25 -max_common_paths 1
+report_timing -setup -from_clock [get_clocks {clk}] -to_clock [get_clocks {clk}] -max_paths 50 -max_common_paths 1
+report_timing -hold -from_clock [get_clocks {clk}] -to_clock [get_clocks {clk}] -max_paths 25 -max_common_paths 1

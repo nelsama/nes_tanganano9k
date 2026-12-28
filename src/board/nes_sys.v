@@ -2,8 +2,8 @@
 //
 // Timing (clk = 21.6 MHz, a dot = 4 clk)
 //   The HDMI raster (858 x 525, 59.94 Hz) is the master: it gives one tick
-//   every two HDMI lines (1372.8 clk), 262 per frame, the last one 3 lines
-//   long. The PPU runs its 341 dots (1364 clk) after each tick and then the
+//   every 1719 pixels (1375.2 clk), 262 per frame, the last one 72 pixels
+//   longer. The PPU runs its 341 dots (1364 clk) after each tick and then the
 //   whole machine waits for the next one; scanline 0 waits for the frame
 //   tick. Real NES: 60.10 Hz. The CPU and PPU cannot notice.
 //   Inside a dot: ce ends slot 3; the memory request is registered at the

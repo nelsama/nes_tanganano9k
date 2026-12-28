@@ -71,7 +71,8 @@ reg [2:0] SeqPos;
 wire [10:0] ShiftedPeriod = (Period >> SweepShift);
 wire [10:0] PeriodRhs = (SweepNegate ? (~ShiftedPeriod + {10'b0, sq2}) : ShiftedPeriod);
 wire [11:0] NewSweepPeriod = Period + PeriodRhs;
-wire ValidFreq = Period[10:3] >= 8 && (SweepNegate || !NewSweepPeriod[11]);
+// Only periods below 8 are silent (it was below 64: high notes were lost)
+wire ValidFreq = (|Period[10:3]) && (SweepNegate || !NewSweepPeriod[11]);
 
 always @(posedge clk) if (reset) begin
     LenCtr <= 0;
@@ -130,7 +131,7 @@ always @(posedge clk) if (reset) begin
   // Count down the square timer...
   if (TimerCtr == 0) begin
     // Timer was clocked
-    TimerCtr <= {Period, 1'b0};
+    TimerCtr <= {Period, 1'b1};       // 2 * (Period + 1) CPU cycles
     SeqPos <= SeqPos - 1;
   end else begin
     TimerCtr <= TimerCtr - 1;
@@ -275,7 +276,8 @@ module TriangleChan(input clk, input ce, input reset,
       LenCtr <= 0;
       //
     // Clock the sequencer position
-    if (TimerCtr == 0 && !LenCtrZero && !LinCtrZero)
+    // (periods 0 and 1 are ultrasonic: hold the output instead of aliasing)
+    if (TimerCtr == 0 && !LenCtrZero && !LinCtrZero && |Period[10:1])
       SeqPos <= SeqPos + 1;
   end
   // Generate the output
@@ -309,25 +311,26 @@ module NoiseChan(input clk, input ce, input reset,
   //
   // Period stuff
   reg [3:0] Period;
+  // CPU cycles - 1: the timer counts NoisePeriod + 1
   reg [11:0] NoisePeriod, TimerCtr;
   always @* begin
     case (Period)
-    0: NoisePeriod = 12'h004;
-    1: NoisePeriod = 12'h008;
-    2: NoisePeriod = 12'h010;
-    3: NoisePeriod = 12'h020;
-    4: NoisePeriod = 12'h040;
-    5: NoisePeriod = 12'h060;
-    6: NoisePeriod = 12'h080;
-    7: NoisePeriod = 12'h0A0;
-    8: NoisePeriod = 12'h0CA;
-    9: NoisePeriod = 12'h0FE;
-    10: NoisePeriod = 12'h17C;
-    11: NoisePeriod = 12'h1FC;
-    12: NoisePeriod = 12'h2FA;
-    13: NoisePeriod = 12'h3F8;
-    14: NoisePeriod = 12'h7F2;
-    15: NoisePeriod = 12'hFE4;  
+    0: NoisePeriod = 12'h003;
+    1: NoisePeriod = 12'h007;
+    2: NoisePeriod = 12'h00F;
+    3: NoisePeriod = 12'h01F;
+    4: NoisePeriod = 12'h03F;
+    5: NoisePeriod = 12'h05F;
+    6: NoisePeriod = 12'h07F;
+    7: NoisePeriod = 12'h09F;
+    8: NoisePeriod = 12'h0C9;
+    9: NoisePeriod = 12'h0FD;
+    10: NoisePeriod = 12'h17B;
+    11: NoisePeriod = 12'h1FB;
+    12: NoisePeriod = 12'h2F9;
+    13: NoisePeriod = 12'h3F7;
+    14: NoisePeriod = 12'h7F1;
+    15: NoisePeriod = 12'hFE3;
     endcase
   end
   //
