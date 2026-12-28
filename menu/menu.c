@@ -181,7 +181,13 @@ static u8 depth, sel;
 static u32 dir;
 static u16 page;
 
-static void title(void) { at(3, 2, "TANG NANO 9K  NES CART"); }
+// Subirla en cada release (releases/README.md y la etiqueta de git).
+#define VERSION "1.0.0"
+
+static void title(void) {
+  at(3, 2, "TANG NANO 9K  NES CART");
+  at(3, 3, "VERSION " VERSION);
+}
 
 static void fail(void) {
   off();
