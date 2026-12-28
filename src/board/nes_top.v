@@ -3,8 +3,9 @@
 //             CLKOUTD /4 = 21.6 MHz (NES)
 //   HDMI    : hdmi_phy (27 x 5 = 135 MHz, CLKDIV /5 = 27 MHz pixel clock)
 // Pad 1: joy_* pins, Sega Genesis pad (genesis_pad.v, SELECT on pin 41) or
-// Atari stick: C (fire) = A, B (btn2) = B, Start = Start, A = Select, X, Y, Z or Mode
-// held 0.4 s = back to the menu (like S2).
+// Atari stick: C (fire) = A, B (btn2) = B, Start = Start, A = Select, X held 0.4 s =
+// back to the menu (like S2). Y + Z or S2 held 2 s = pulse RECONFIG_N: the
+// FPGA boots again from its internal flash (MODE1 rests at 0).
 // Pins 85 / 86 are still Start / Select (active low). S1 = reset,
 // S2 = back to the menu.
 // LEDs: 0 NES locked to the HDMI raster, 1 heartbeat, 2 any pad button,
@@ -17,6 +18,7 @@ module nes_top(
   output [2:0] tmds_d_p, tmds_d_n,
   input        joy_up, joy_down, joy_left, joy_right, joy_fire, joy_btn2,
   output       joy_sel,
+  output       reconfig_n,
   output       audio_l, audio_r,
   output       sd_sck, sd_cmd, sd_cs,
   input        sd_dat0,
@@ -50,11 +52,11 @@ module nes_top(
     else if (reset) por <= por + 1'b1;
   end
   // pad; opposite directions together are ignored
-  wire g_up, g_down, g_left, g_right, g_b, g_c, g_a, g_start, g_extra;
+  wire g_up, g_down, g_left, g_right, g_b, g_c, g_a, g_start, g_x, g_y, g_z;
   genesis_pad u_pad(.clk(clk), .pin_up(joy_up), .pin_down(joy_down), .pin_left(joy_left),
     .pin_right(joy_right), .pin_6(joy_btn2), .pin_9(joy_fire), .sel(joy_sel),
     .up(g_up), .down(g_down), .left(g_left), .right(g_right), .b(g_b), .c(g_c),
-    .a(g_a), .start(g_start), .extra(g_extra));
+    .a(g_a), .start(g_start), .x(g_x), .y(g_y), .z(g_z));
   reg [1:0] bs = 0, bc = 0;             // board buttons, pins 85 / 86
   reg [7:0] p1 = 0;
   always @(posedge clk) begin
@@ -72,13 +74,23 @@ module nes_top(
   reg [1:0]  m2 = 2'b11;
   reg [15:0] md = 0;
   reg        to_menu = 0;
-  reg [23:0] mm = 0;                    // X/Y/Z/Mode held: 2^23 clocks = 0.39 s
+  reg [23:0] mm = 0;                    // X held: 2^23 clocks = 0.39 s
   always @(posedge clk) begin
     m2 <= {m2[0], btn_s2_n};
     if (m2[1]) md <= 0; else if (!(&md)) md <= md + 1'b1;
-    if (!g_extra) mm <= 0; else if (!mm[23]) mm <= mm + 1'b1;
+    if (!g_x) mm <= 0; else if (!mm[23]) mm <= mm + 1'b1;
     to_menu <= &md || mm[23];
   end
+  // leave the core: Y + Z or S2 held for 2 s (43.2e6 clocks); open drain
+  reg [25:0] hy = 0, hs2 = 0;
+  reg        leave = 0;
+  wire       ly = hy == 26'd43_200_000, ls = hs2 == 26'd43_200_000;
+  always @(posedge clk) begin
+    if (!(g_y && g_z)) hy <= 0; else if (!ly) hy <= hy + 1'b1;
+    if (m2[1]) hs2 <= 0; else if (!ls) hs2 <= hs2 + 1'b1;
+    if (ly || ls) leave <= 1;
+  end
+  assign reconfig_n = leave ? 1'b0 : 1'bz;
   wire menu, sd_active;
   nes_sys u_sys(.clk(clk), .memclk(memclk), .memclk_p(memclk_p), .pll_lock(lock_s),
     .reset_in(reset), .to_menu(to_menu), .menu(menu), .sd_active(sd_active),

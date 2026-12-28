@@ -23,6 +23,10 @@ IO_LOC "tmds_d_p[1]" 73,72;
 IO_PORT "tmds_d_p[1]" PULL_MODE=NONE DRIVE=8;
 IO_LOC "tmds_d_p[2]" 75,74;
 IO_PORT "tmds_d_p[2]" PULL_MODE=NONE DRIVE=8;
+// low = load the internal flash again (dedicated RECONFIG_N, do not build
+// with use_reconfign_as_gpio)
+IO_LOC "reconfig_n" 9;
+IO_PORT "reconfig_n" IO_TYPE=LVCMOS18 PULL_MODE=UP DRIVE=8;
 // SELECT of a Genesis pad (DB9 pin 7)
 IO_LOC "joy_sel" 41;
 IO_PORT "joy_sel" IO_TYPE=LVCMOS33 DRIVE=8;

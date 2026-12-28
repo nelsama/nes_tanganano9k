@@ -20,7 +20,7 @@ module genesis_pad #(
   output reg sel = 1'b1,
   output reg up = 0, down = 0, left = 0, right = 0,
   output reg b = 0, c = 0, a = 0, start = 0,
-  output reg extra = 0     // any of X, Y, Z, Mode (6-button pad only)
+  output reg x = 0, y = 0, z = 0   // 6-button pad only
 );
   // synchroniser; d = {9, 6, right, left, down, up}, 1 = pressed
   reg [5:0] s0 = 0, d = 0;
@@ -45,7 +45,7 @@ module genesis_pad #(
         start <= d[2] && d[3] && d[5];
       end
       3'd5: six <= &d[3:0];
-      3'd6: extra <= six && |d[3:0];
+      3'd6: {x, y, z} <= {3{six}} & {d[2], d[1], d[0]};
       default: ;
     endcase
   end

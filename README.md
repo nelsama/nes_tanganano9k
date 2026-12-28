@@ -15,8 +15,9 @@ Nucleo NES (fpganes, GPL), HDMI 480p con audio 48 kHz, audio PWM, juegos .nes de
 
 Mando Sega Genesis (3 o 6 botones) en un DB9: up 30, down 33, left 34, right 40,
 patilla 6 en 29, patilla 9 en 35, SELECT (patilla 7) en 41, 5 V en la 5.
-C = A, B = B, Start = START, A = SELECT. Mantener X, Y o Z vuelve al menu
-(solo mandos de 6 botones; igual que S2). Un joystick Atari sigue
+C = A, B = B, Start = START, A = SELECT. Mantener X vuelve al menu (igual que
+S2). Mantener Y + Z, o S2, 2 segundos sale del core: la FPGA arranca de nuevo
+desde la flash interna (X, Y y Z, solo mandos de 6 botones). Un joystick Atari sigue
 sirviendo (fuego 35 = A, 29 = B). START y SELECT tambien en los pines 85 y 86.
 Audio: pines 77/76 con filtro RC. SD: pines 36-39.
 LEDs: 0 NES sincronizado al HDMI, 1 latido, 2 boton, 3 menu, 4 cargando.
