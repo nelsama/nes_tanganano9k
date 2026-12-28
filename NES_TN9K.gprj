@@ -16,6 +16,7 @@
         <File path="src/board/hdmi_audio.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes_palette.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes_sys.v" type="file.verilog" enable="1"/>
+        <File path="src/board/genesis_pad.v" type="file.verilog" enable="1"/>
         <File path="src/board/nes_top.v" type="file.verilog" enable="1"/>
         <File path="src/board/hdmi/hdmi_tx.vhd" type="file.vhdl" enable="1"/>
         <File path="src/board/hdmi/hdmi_phy.vhd" type="file.vhdl" enable="1"/>

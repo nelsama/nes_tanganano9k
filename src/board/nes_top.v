@@ -2,8 +2,10 @@
 //   PLL sys : 27 / 5 x 16 = 86.4 MHz, + 90 degrees (PSRAM),
 //             CLKOUTD /4 = 21.6 MHz (NES)
 //   HDMI    : hdmi_phy (27 x 5 = 135 MHz, CLKDIV /5 = 27 MHz pixel clock)
-// Pad 1: joy_* pins, fire = A, btn2 = B; Start = pin 85, Select = pin 86
-// (btn_start1 / btn_credit, active low). S1 = reset,
+// Pad 1: joy_* pins, Sega Genesis pad (genesis_pad.v, SELECT on pin 41) or
+// Atari stick: C (fire) = A, B (btn2) = B, Start = Start, A = Select, X, Y, Z or Mode
+// held 0.4 s = back to the menu (like S2).
+// Pins 85 / 86 are still Start / Select (active low). S1 = reset,
 // S2 = back to the menu.
 // LEDs: 0 NES locked to the HDMI raster, 1 heartbeat, 2 any pad button,
 // 3 menu, 4 loading.
@@ -14,6 +16,7 @@ module nes_top(
   output       tmds_ck_p, tmds_ck_n,
   output [2:0] tmds_d_p, tmds_d_n,
   input        joy_up, joy_down, joy_left, joy_right, joy_fire, joy_btn2,
+  output       joy_sel,
   output       audio_l, audio_r,
   output       sd_sck, sd_cmd, sd_cs,
   input        sd_dat0,
@@ -46,11 +49,18 @@ module nes_top(
     if (!lock_s || !rs[1]) por <= 0;
     else if (reset) por <= por + 1'b1;
   end
-  // pad, active low pins; opposite directions together are ignored
-  reg [7:0] p0 = 0, p1 = 0;
+  // pad; opposite directions together are ignored
+  wire g_up, g_down, g_left, g_right, g_b, g_c, g_a, g_start, g_extra;
+  genesis_pad u_pad(.clk(clk), .pin_up(joy_up), .pin_down(joy_down), .pin_left(joy_left),
+    .pin_right(joy_right), .pin_6(joy_btn2), .pin_9(joy_fire), .sel(joy_sel),
+    .up(g_up), .down(g_down), .left(g_left), .right(g_right), .b(g_b), .c(g_c),
+    .a(g_a), .start(g_start), .extra(g_extra));
+  reg [1:0] bs = 0, bc = 0;             // board buttons, pins 85 / 86
+  reg [7:0] p1 = 0;
   always @(posedge clk) begin
-    p0 <= ~{joy_right, joy_left, joy_down, joy_up, btn_start1, btn_credit, joy_btn2, joy_fire};
-    p1 <= p0;
+    bs <= {bs[0], ~btn_start1};
+    bc <= {bc[0], ~btn_credit};
+    p1 <= {g_right, g_left, g_down, g_up, g_start | bs[1], g_a | bc[1], g_b, g_c};
   end
   wire [7:0] pad = {p1[7] & ~p1[6], p1[6] & ~p1[7], p1[5] & ~p1[4], p1[4] & ~p1[5], p1[3:0]};
 
@@ -62,10 +72,12 @@ module nes_top(
   reg [1:0]  m2 = 2'b11;
   reg [15:0] md = 0;
   reg        to_menu = 0;
+  reg [23:0] mm = 0;                    // X/Y/Z/Mode held: 2^23 clocks = 0.39 s
   always @(posedge clk) begin
     m2 <= {m2[0], btn_s2_n};
     if (m2[1]) md <= 0; else if (!(&md)) md <= md + 1'b1;
-    to_menu <= &md;
+    if (!g_extra) mm <= 0; else if (!mm[23]) mm <= mm + 1'b1;
+    to_menu <= &md || mm[23];
   end
   wire menu, sd_active;
   nes_sys u_sys(.clk(clk), .memclk(memclk), .memclk_p(memclk_p), .pll_lock(lock_s),

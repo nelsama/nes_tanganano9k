@@ -14,6 +14,7 @@ OUT=$ROOT/build/$MODE; mkdir -p "$OUT"; cd "$OUT"
   echo "set_option -include_path {$W/src/board}"
   if [ "$MODE" = pnr ]; then
     echo "add_file -type verilog {$W/src/board/nes_top.v}"
+    echo "add_file -type verilog {$W/src/board/genesis_pad.v}"
     for f in "$W"/src/board/hdmi/*.vhd "$W"/src/memory/*.vhd; do echo "add_file -type vhdl {$f}"; done
     echo "add_file -type cst {$W/src/board/nes_tn9k.cst}"
     echo "add_file -type sdc {$W/src/board/nes_tn9k.sdc}"
